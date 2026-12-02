@@ -88,7 +88,27 @@ The average ratings are nearly identical. The difference is in the **spread**: d
 
 ## Assessment of Missingness
 
-*Coming soon.*
+### NMAR Analysis
+
+I believe the review-level **`rating`** column is likely **NMAR** (Not Missing At Random). On food.com you can post a review without choosing any stars, and 15,035 reviews do. Whether someone leaves stars plausibly depends on the rating they *would* have given. People who haven't cooked the recipe yet ("can I swap the butter for oil?") have no honest rating to give. People who were disappointed may avoid posting a low score out of politeness and just describe what they'd change. In both cases, the missingness depends on the missing value itself rather than on any column we can observe.
+
+To make it **MAR**, I'd want an **"I made this" flag** on each review, or a **sentiment score** for the review text. If those observed columns explained which reviews skip the stars, the missingness would be MAR. The review text is already in the data, so sentiment analysis is the most realistic path.
+
+### Missingness Dependency
+
+Next I tested the recipe-level **`avg_rating`**. It's missing for **2,609 recipes** (about 3%) whose reviews all lack a star rating. For each column below I ran a permutation test with the **absolute difference in means** as the statistic (1,000 shuffles, significance level 0.05). The null hypothesis is that the column's distribution is the same for recipes with and without an `avg_rating`.
+
+**Number of steps (`n_steps`): missingness depends on it.** Unrated recipes average **11.55 steps**, compared with **10.06** for rated recipes. None of the 1,000 shuffles came close to the observed difference of 1.49 steps (**p ≈ 0.000**), so I reject the null. One plausible reason is that longer, more involved recipes get cooked by fewer people, so they collect fewer reviews, and a recipe with only one or two reviews is more likely to have none with stars.
+
+<iframe src="assets/missing-nsteps-hist.html" width="800" height="450" frameborder="0"></iframe>
+
+<iframe src="assets/missing-nsteps-perm.html" width="800" height="450" frameborder="0"></iframe>
+
+**Sodium (`sodium_pdv`): missingness does not depend on it.** Rated and unrated recipes have almost the same sodium: means of 28.95% vs. 28.60% of a day's value, with a median of 14% in both groups. The observed difference of 0.35 is typical of random shuffles (**p ≈ 0.85**), so I fail to reject the null. A KS test, which compares the full distributions and isn't swayed by a few extremely salty recipes, agrees (p ≈ 0.12).
+
+<iframe src="assets/missing-sodium-perm.html" width="800" height="450" frameborder="0"></iframe>
+
+So `avg_rating`'s missingness isn't completely random: it's related to recipe length. That matters for the hypothesis test below, which drops unrated recipes, so long recipes are slightly under-represented there.
 
 ---
 
@@ -135,10 +155,50 @@ For two features this is a strong baseline, and the train and test scores are al
 
 ## Final Model
 
-*Coming soon.*
+The final model is a **random forest** in a single `sklearn` pipeline. It uses the same train/test split and the same metric (F1) as the baseline.
+
+**Features.** All seven nutrition columns plus `minutes`, `n_steps`, and `n_ingredients`, used as-is, along with four engineered feature groups built inside the pipeline:
+
+- **Sugar-to-carbs ratio** (`sugar_pdv / (carbs_pdv + 1)`). A dessert's carbohydrates come mostly from sugar, while a main dish's come mostly from starch such as pasta, rice, potatoes, or bread. Raw sugar says *how much* sugar a recipe has; this ratio says *where its carbs come from*.
+- **Protein per calorie** (`protein_pdv / (calories + 1)`). Main dishes are built around a protein, such as meat, fish, or beans, so much of their energy comes from protein. Dessert calories come from sugar and fat. Dividing by calories also removes portion size.
+- **Sodium-to-sugar ratio** (`sodium_pdv / (sugar_pdv + 1)`). Savory cooking is seasoned with salt and salty ingredients like broth, soy sauce, and spice rubs, and sweet cooking with sugar. The ratio puts "savory vs. sweet" on one scale. A honey-glazed main still carries a savory dish's sodium.
+- **Ingredient flags** (1/0 for `flour`, `butter`, `chocolate`, `vanilla`, `baking powder`, `baking soda`, `chicken`, `beef`, `onion`, `garlic`). The ingredient list is a direct record of how a dish is made. Nutrition only sees totals, so a honey-glazed chicken looks like a dessert by sugar, but its ingredient list still says *chicken* and *garlic*. In the training data, vanilla appears in 52% of desserts but 0.1% of main dishes, while onion and garlic each appear in over half of main dishes and about 0.1% of desserts.
+
+All of these are known when a recipe is submitted. I skipped log and quantile transforms: a tree only compares values against thresholds, so any transform that keeps the values' order gives exactly the same splits.
+
+**Why a random forest.** It can combine features in nonlinear ways, such as *high sugar but contains chicken → main dish*, which logistic regression can't do without hand-built interaction terms. A single deep tree memorizes its training data. A forest averages many trees, each trained on a bootstrap sample with a random subset of features at each split, and that averaging cancels much of the overfitting.
+
+**Hyperparameters.** I tuned four with `GridSearchCV` (5-fold cross-validation on the training set only, scored by F1, 36 combinations): `max_depth` (10, 20, None), `min_samples_leaf` (1, 5, 10), `n_estimators` (100, 200), and `max_features` (`'sqrt'`, 0.5). The best was **`max_depth=None`, `min_samples_leaf=1`, `n_estimators=200`, `max_features='sqrt'`**, with a cross-validated F1 of 0.983. Tuning barely mattered: every combination scored between 0.979 and 0.983. Once the features separate the classes this well, the gains come from feature engineering, not tuning.
+
+**Performance on the same test set:**
+
+| | Baseline | Final |
+|:---|---:|---:|
+| F1 | 0.910 | **0.986** |
+| Precision | 0.878 | **0.983** |
+| Recall | 0.943 | **0.988** |
+| Accuracy | 0.935 | **0.990** |
+| Main dishes called desserts | 352 | **45** |
+| Desserts called main dishes | 154 | **33** |
+
+Test-set errors fell from 506 to 78, about 85% fewer, and precision, the baseline's weak spot, improved the most. The two most important features are both engineered ratios: protein per calorie and sodium-to-sugar. The remaining mistakes are mostly hard cases: sweet-glazed mains like BBQ ribs and glazed ham, breakfast-style dishes tagged as main dishes (French toast, porridge), sugar-free desserts, and a few recipes with clearly wrong nutrition data.
 
 ---
 
 ## Fairness Analysis
 
-*Coming soon.*
+Does the final model work equally well for **simple** and **complex** recipes? The ingredient flags are one of its main tools, and a short ingredient list gives them fewer chances to fire, so the model could plausibly be less reliable on simple recipes.
+
+- **Group X:** simple recipes, with at most **10 ingredients** (the training-set median).
+- **Group Y:** complex recipes, with **more than 10 ingredients**.
+- **Evaluation metric:** **precision**: of the recipes the model calls desserts, what share really are?
+- **Null hypothesis:** The model is fair. Its precision is the same for simple and complex recipes, and any difference is due to random chance.
+- **Alternative hypothesis:** The model is unfair. Its precision differs between simple and complex recipes.
+- **Test statistic:** The absolute difference in precision between the two groups.
+- **Significance level:** 0.05.
+
+On the test set, precision is **0.982** for simple recipes and **0.987** for complex ones, an observed difference of **0.0049**. I shuffled the simple/complex labels 5,000 times; about 32% of shuffles produced a difference at least that large, so the **p-value is about 0.32** and I **fail to reject the null hypothesis**.
+
+<iframe src="assets/fairness-perm.html" width="800" height="450" frameborder="0"></iframe>
+
+There's no evidence that the model's precision differs between simple and complex recipes, so by this measure it looks fair. That isn't proof of fairness. I only checked one metric for one way of grouping recipes, and the complex group's precision rests on fewer predicted desserts (765 vs. 1,946), so it's noisier.
