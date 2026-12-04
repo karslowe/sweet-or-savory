@@ -108,9 +108,9 @@ Next I tested the recipe-level **`avg_rating`**. It's missing for **2,609 recipe
 
 <iframe src="assets/missing-sodium-perm.html" width="800" height="450" frameborder="0"></iframe>
 
-So `avg_rating`'s missingness isn't completely random: it's related to recipe length. That matters for the hypothesis test below, which drops unrated recipes, so long recipes are slightly under-represented there.
+So `avg_rating`'s missingness is **MAR** (missing at random) with respect to `n_steps`, not MCAR: whether a recipe has a rating is related to its length, which we can observe. That matters for the hypothesis test below, which drops unrated recipes, so long recipes are slightly under-represented there.
 
-These tests are about a different column than the NMAR argument above, and they answer a different question. Showing that `avg_rating`'s missingness depends on an observed column like `n_steps` is evidence against **MCAR**. But no test on the observed data can rule out **NMAR**, because the values that would reveal it are exactly the ones that are missing.
+This doesn't contradict the NMAR argument above, which is about a different column: the review-level `rating`, not the recipe-level `avg_rating`. Permutation tests on observed columns can reveal MAR-style dependence, but they can't confirm or rule out NMAR, because the values that would reveal it are exactly the ones that are missing.
 
 ---
 
@@ -121,7 +121,7 @@ These tests are about a different column than the NMAR argument above, and they 
 - **Test statistic:** The mean average rating of desserts minus that of main dishes. The question asks whether desserts are rated *higher*, so the test is one-sided: large positive values support the alternative.
 - **Significance level:** 0.05.
 
-A permutation test fits this question: if the null is true, the "dessert" and "main dish" labels are arbitrary, so shuffling them shows how much the difference varies by chance alone. I shuffled the labels 10,000 times across 37,326 rated recipes.
+A permutation test fits this question: if the null is true, the "dessert" and "main dish" labels are arbitrary, so shuffling them shows how much the difference varies by chance alone. The 1,361 desserts and main dishes with no star rating (out of 38,687) have no average to compare, so they are left out rather than imputed. I shuffled the labels 10,000 times across the remaining 37,326 rated recipes.
 
 <iframe src="assets/permutation-test.html" width="800" height="450" frameborder="0"></iframe>
 
