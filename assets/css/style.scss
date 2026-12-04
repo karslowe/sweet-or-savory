@@ -1,0 +1,20 @@
+---
+---
+
+@import "jekyll-theme-cayman";
+
+// Food photo banner instead of the theme's default gradient.
+// A dark overlay keeps the white title text readable.
+.page-header {
+  background-color: #3b2a1e;
+  background-image: linear-gradient(rgba(30, 18, 10, 0.6), rgba(30, 18, 10, 0.6)),
+                    url("../images/header-food.jpg");
+  background-size: cover;
+  background-position: center;
+}
+
+// Warm terracotta headings and links to match the food theme.
+.main-content {
+  h1, h2, h3, h4, h5, h6 { color: #a3401c; }
+  a { color: #a3401c; }
+}

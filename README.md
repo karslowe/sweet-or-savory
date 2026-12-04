@@ -37,7 +37,7 @@ The columns most relevant to this question:
 
 1. **Merged recipes with reviews.** A left merge keeps every recipe, even ones with no reviews.
 2. **Treated ratings of 0 as missing.** food.com ratings run from 1 to 5 stars. A 0 is recorded when someone posts a review without choosing a rating, such as a question or a comment. Counting these as 0 stars would unfairly drag averages down, so they were replaced with missing values. This affected 15,035 reviews.
-3. **Computed each recipe's average rating** and number of ratings, and added both to the recipes table.
+3. **Computed each recipe's average rating** and number of ratings, and added both to the recipes table. Recipes whose reviews all lack stars have no average, and I left those missing rather than imputing a value. An invented rating would distort the very thing being tested, and filling in the mean would artificially shrink the spread of ratings.
 4. **Split `nutrition` into separate columns.** It was stored as text that looks like a list (`"[138.4, 10.0, ...]"`), so it was parsed into seven numeric columns, such as `calories`, `sugar_pdv`, and `protein_pdv`.
 5. **Parsed `tags`, `steps`, and `ingredients`** from text into real lists, and converted `submitted` to a date.
 6. **Created `course`.** Recipes tagged `desserts` became "dessert" (13,492). Recipes tagged `main-dish` became "main dish" (25,195). The 10 recipes with both tags, and all recipes with neither, became "other". The tags are consistent: every cookie, cake, and pie recipe is also tagged `desserts`. But a recipe whose author added no course tags lands in "other", even if it's clearly a dessert.
@@ -110,6 +110,8 @@ Next I tested the recipe-level **`avg_rating`**. It's missing for **2,609 recipe
 
 So `avg_rating`'s missingness isn't completely random: it's related to recipe length. That matters for the hypothesis test below, which drops unrated recipes, so long recipes are slightly under-represented there.
 
+These tests are about a different column than the NMAR argument above, and they answer a different question. Showing that `avg_rating`'s missingness depends on an observed column like `n_steps` is evidence against **MCAR**. But no test on the observed data can rule out **NMAR**, because the values that would reveal it are exactly the ones that are missing.
+
 ---
 
 ## Hypothesis Testing
@@ -166,7 +168,7 @@ The final model is a **random forest** in a single `sklearn` pipeline. It uses t
 
 All of these are known when a recipe is submitted. I skipped log and quantile transforms: a tree only compares values against thresholds, so any transform that keeps the values' order gives exactly the same splits.
 
-**Why a random forest.** It can combine features in nonlinear ways, such as *high sugar but contains chicken → main dish*, which logistic regression can't do without hand-built interaction terms. A single deep tree memorizes its training data. A forest averages many trees, each trained on a bootstrap sample with a random subset of features at each split, and that averaging cancels much of the overfitting.
+**Why a random forest.** Logistic regression's decision boundary is a single straight line (a flat plane, with more features) through feature space: it weighs each feature and adds them up. A decision tree instead splits the space into many small boxes, one for each combination of conditions. That lets it learn rules like *high sugar but contains chicken → main dish*, which logistic regression can't do without hand-built interaction terms. A single deep tree memorizes its training data. A forest averages many trees, each trained on a bootstrap sample with a random subset of features at each split, and that averaging cancels much of the overfitting.
 
 **Hyperparameters.** I tuned four with `GridSearchCV` (5-fold cross-validation on the training set only, scored by F1, 36 combinations): `max_depth` (10, 20, None), `min_samples_leaf` (1, 5, 10), `n_estimators` (100, 200), and `max_features` (`'sqrt'`, 0.5). The best was **`max_depth=None`, `min_samples_leaf=1`, `n_estimators=200`, `max_features='sqrt'`**, with a cross-validated F1 of 0.983. Tuning barely mattered: every combination scored between 0.979 and 0.983. Once the features separate the classes this well, the gains come from feature engineering, not tuning.
 
@@ -202,3 +204,11 @@ On the test set, precision is **0.982** for simple recipes and **0.987** for com
 <iframe src="assets/fairness-perm.html" width="800" height="450" frameborder="0"></iframe>
 
 There's no evidence that the model's precision differs between simple and complex recipes, so by this measure it looks fair. That isn't proof of fairness. I only checked one metric for one way of grouping recipes, and the complex group's precision rests on fewer predicted desserts (765 vs. 1,946), so it's noisier.
+
+---
+
+## Conclusion
+
+Desserts aren't rated higher than main dishes on food.com. Their average ratings are nearly identical (4.58 vs. 4.59 stars), and the small gap is well within what chance produces. What differs is the **spread**: desserts collect more perfect scores *and* more 1-star reviews, so a dessert's rating is less predictable than a main dish's. The two courses themselves, though, are easy to tell apart. From nutrition ratios and a handful of ingredients, a random forest identifies dessert vs. main dish with an F1-score of 0.986 at the moment a recipe is submitted, and it works about equally well on simple and complex recipes.
+
+<small>Header photo by [Caramel](https://unsplash.com/@caramel_works) on [Unsplash](https://unsplash.com/photos/a-table-topped-with-lots-of-plates-of-food-4h9Ffh6aawI).</small>
